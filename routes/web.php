@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\InternalApiClientController;
 use App\Http\Controllers\Admin\RolePermissionController;
 use App\Http\Controllers\Admin\UserController;
@@ -32,6 +33,21 @@ Route::middleware(['auth', 'role:super-administrator|support-administrator|tenan
 
             abort(403, 'No admin pages are available for your role yet.');
         })->name('home');
+
+        Route::prefix('user')->as('user.')->group(function () {
+            Route::middleware('permission:user.view')->group(function () {
+                Route::get('/', [UserController::class, 'index'])->name('index');
+                Route::get('/datatable', [UserController::class, 'usersDatatable'])->name('datatable');
+            });
+            Route::middleware('permission:user.create')->group(function () {
+                Route::get('/create', [UserController::class, 'create'])->name('create');
+                Route::post('/', [UserController::class, 'store'])->name('store');
+            });
+            Route::middleware('permission:user.update')->group(function () {
+                Route::get('/{id}', [UserController::class, 'edit'])->whereNumber('id')->name('edit');
+                Route::post('/{id}', [UserController::class, 'update'])->whereNumber('id')->name('update');
+            });
+        });
 
         Route::prefix('api-client')->as('api-client.')->group(function () {
             Route::middleware('permission:api-client.view')->group(function () {
@@ -86,21 +102,6 @@ Route::middleware(['auth', 'role:super-administrator|support-administrator|tenan
             Route::get('/{id}', [WebhookDeliveryAttemptController::class, 'show'])->name('show');
         });
 
-        Route::prefix('user')->as('user.')->group(function () {
-            Route::middleware('permission:user.view')->group(function () {
-                Route::get('/', [UserController::class, 'index'])->name('index');
-                Route::get('/datatable', [UserController::class, 'usersDatatable'])->name('datatable');
-            });
-            Route::middleware('permission:user.create')->group(function () {
-                Route::get('/create', [UserController::class, 'create'])->name('create');
-                Route::post('/', [UserController::class, 'store'])->name('store');
-            });
-            Route::middleware('permission:user.update')->group(function () {
-                Route::get('/{id}', [UserController::class, 'edit'])->whereNumber('id')->name('edit');
-                Route::post('/{id}', [UserController::class, 'update'])->whereNumber('id')->name('update');
-            });
-        });
-
         Route::prefix('role-permission')->as('role-permission.')->group(function () {
             Route::get('/', [RolePermissionController::class, 'index'])->name('index');
             Route::get('/permission-datatable', [RolePermissionController::class, 'permissionDatatable'])->name('permission-datatable')->middleware('permission:permission.view');
@@ -120,5 +121,12 @@ Route::middleware(['auth', 'role:super-administrator|support-administrator|tenan
             Route::get('/role/{id}', [RolePermissionController::class, 'showRole'])->name('show-role')->middleware('permission:role.view');
             Route::delete('/destroy-permission/{id}', [RolePermissionController::class, 'destroyPermission'])
                 ->middleware('permission:permission.delete')->whereNumber('id')->name('delete-permission');
+        });
+
+        Route::prefix('audit-log')->as('audit-log.')->group(function () {
+            Route::middleware('permission:audit-log.view')->group(function () {
+                Route::get('/', [AuditLogController::class, 'index'])->name('index');
+                Route::get('/datatable', [AuditLogController::class, 'usersDatatable'])->name('datatable');
+            });
         });
     });

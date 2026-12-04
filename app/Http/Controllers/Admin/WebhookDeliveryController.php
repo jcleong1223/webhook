@@ -2,14 +2,18 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Domain\Webhooks\Jobs\DeliverWebhookJob;
 use App\Domain\Webhooks\Models\WebhookDelivery;
 use App\Domain\Webhooks\Models\WebhookEvent;
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Yajra\DataTables\Facades\DataTables;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Session;
 
 class WebhookDeliveryController extends Controller
 {
@@ -175,10 +179,71 @@ class WebhookDeliveryController extends Controller
         return view($this->folder . '.show', compact('webhookDelivery'));
     }
 
-    public function retryWebhookDelivery(string $id)
+    public function cancel(Request $request, string $id)
     {
         $webhookDelivery = WebhookDelivery::findOrFail($id);
-        $webhookDelivery->retry();
-        return redirect()->back()->with('message', 'Webhook delivery retried successfully');
+
+        $validated = $request->validate([
+            'reason' => 'nullable|string|max:500',
+        ]);
+
+        if (! $webhookDelivery->transitionToCancelled()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Delivery cannot be cancelled.',
+            ]);
+        }
+
+        AuditLog::record('webhook_delivery.cancelled', $webhookDelivery, $validated['reason'] ?? null, [
+            'tenant_id' => $webhookDelivery->tenant_id,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'deliveryId' => $webhookDelivery->id,
+            'message' => 'Delivery cancelled successfully.',
+        ]);
+    }
+
+    public function redeliver(Request $request, string $id)
+    {
+        $webhookDelivery = WebhookDelivery::findOrFail($id);
+
+        $validated = $request->validate([
+            'reason' => 'nullable|string|max:500',
+        ]);
+
+        $notRetryableStatuses = [WebhookDelivery::STATUS_PENDING, WebhookDelivery::STATUS_QUEUED, WebhookDelivery::STATUS_PROCESSING, WebhookDelivery::STATUS_RETRY_SCHEDULED, WebhookDelivery::STATUS_DELIVERED];
+
+        if (in_array($webhookDelivery->status, $notRetryableStatuses)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Delivery cannot be redelivered.',
+            ]);
+        }
+
+        // Manual redelivery creates a NEW delivery cycle (spec §23.1): same event,
+        // new delivery ID, fresh attempt_count. Persist status=queued BEFORE
+        // dispatching so a fast worker cannot be clobbered by a post-dispatch update.
+        $newDelivery = WebhookDelivery::create([
+            'internal_api_client_id' => $webhookDelivery->internal_api_client_id,
+            'tenant_id' => $webhookDelivery->tenant_id,
+            'webhook_event_id' => $webhookDelivery->webhook_event_id,
+            'endpoint_snapshot_id' => $webhookDelivery->endpoint_snapshot_id,
+            'status' => WebhookDelivery::STATUS_QUEUED,
+        ]);
+
+        DeliverWebhookJob::dispatch($newDelivery->id)->onQueue('webhook-delivery');
+
+        AuditLog::record('webhook_delivery.redelivered', $newDelivery, $validated['reason'] ?? null, [
+            'tenant_id' => $newDelivery->tenant_id,
+            'source_delivery_id' => $webhookDelivery->id,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'deliveryId' => $newDelivery->id,
+            'message' => 'Delivery redelivered successfully.',
+        ]);
     }
 }

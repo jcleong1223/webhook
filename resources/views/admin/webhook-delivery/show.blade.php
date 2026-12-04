@@ -376,7 +376,7 @@
                 <div class="d-flex justify-content-end gap-2">
                     @can('webhook-delivery.cancel')
                     @if($webhookDelivery->status === 'pending' || $webhookDelivery->status === 'queued')
-                        <button type="submit" class="btn btn-danger">
+                        <button type="button" class="btn btn-danger cancelWebhookDelivery" data-id="{{ $webhookDelivery->id }}">
                             <i class="fa-solid fa-circle-xmark me-1"></i> Cancel Sending Webhook
                         </button>
                     @endif
@@ -384,7 +384,7 @@
 
                     @can('webhook-delivery.redeliver')
                     @if($webhookDelivery->status === 'failed_permanently' || $webhookDelivery->status === 'cancelled')
-                        <button type="submit" class="btn btn-primary">
+                        <button type="button" class="btn btn-primary retryWebhookDelivery" data-id="{{ $webhookDelivery->id }}">
                             <i class="fa-solid fa-refresh me-1"></i> Retry Webhook
                         </button>
                     @endif
@@ -554,6 +554,109 @@
                     }
                 });
             })
+
+            $(document).on('click', '.cancelWebhookDelivery', function() {
+                var deliveryId = $(this).data('id');
+
+                Swal.fire({
+                    title: 'Cancel this delivery?',
+                    text: 'The webhook will not be sent.',
+                    icon: 'warning',
+                    input: 'text',
+                    inputLabel: 'Reason (optional)',
+                    inputPlaceholder: 'e.g. Merchant requested to stop',
+                    showCancelButton: true,
+                    confirmButtonText: 'Yes, cancel it',
+                    confirmButtonColor: '#d33',
+                    cancelButtonText: 'Keep it'
+                }).then(function (result) {
+                    if (!result.isConfirmed) {
+                        return;
+                    }
+
+                    $.ajax({
+                        url: "{{ url('admin/webhook-delivery/id/cancel') }}".replace('id', deliveryId),
+                        type: 'POST',
+                        dataType: 'json',
+                        headers: {
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+                        },
+                        data: {
+                            id: deliveryId,
+                            reason: result.value || ''
+                        },
+                        success: function (response) {
+                            if (!response.success) {
+                                Swal.fire('Error!', response.message || 'Unable to cancel the webhook delivery.', 'error')
+                                    .then(function () { window.location.reload(); });
+                                return;
+                            }
+
+                            Swal.fire('Cancelled!', response.message || 'Webhook delivery has been cancelled.', 'success')
+                                .then(function () {
+                                    window.location.href = "{{ url('admin/webhook-delivery') }}/" + response.deliveryId;
+                                });
+                        },
+                        error: function () {
+                            Swal.fire('Error!', 'Unable to cancel the webhook delivery.', 'error')
+                                .then(function () { window.location.reload(); });
+                        }
+                    });
+                });
+            })
+
+            $(document).on('click', '.retryWebhookDelivery', function() {
+
+                var deliveryId = $(this).data('id');
+
+                Swal.fire({
+                    title: 'Redeliver this webhook?',
+                    text: 'A new delivery attempt cycle will be created.',
+                    icon: 'question',
+                    input: 'text',
+                    inputLabel: 'Reason (optional)',
+                    inputPlaceholder: 'e.g. Merchant endpoint fixed',
+                    showCancelButton: true,
+                    confirmButtonText: 'Yes, redeliver',
+                    cancelButtonText: 'Cancel'
+                }).then(function (result) {
+                    if (!result.isConfirmed) {
+                        return;
+                    }
+
+                    $.ajax({
+                        url: "{{ url('admin/webhook-delivery/id/redeliver') }}".replace('id', deliveryId),
+                        type: 'POST',
+                        dataType: 'json',
+                        headers: {
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+                        },
+                        data: {
+                            id: deliveryId,
+                            reason: result.value || ''
+                        },
+                        success: function (response) {
+                            if (!response.success) {
+                                Swal.fire('Error!', response.message || 'Unable to redeliver the webhook delivery.', 'error')
+                                    .then(function () { window.location.reload(); });
+                                return;
+                            }
+
+                            Swal.fire('Redelivered!', response.message || 'Webhook delivery has been redelivered.', 'success')
+                                .then(function () {
+                                    window.location.href = "{{ url('admin/webhook-delivery') }}/" + response.deliveryId;
+                                });
+                        },
+                        error: function () {
+                            Swal.fire('Error!', 'Unable to redeliver the webhook delivery.', 'error')
+                                .then(function () { window.location.reload(); });
+                        }
+                    });
+                });
+            })
+
         })
     });
 

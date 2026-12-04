@@ -91,9 +91,9 @@ class AcceptWebhookEvent
             throw $e;
         }
 
-        DeliverWebhookJob::dispatch($delivery->id)->onQueue('webhook-delivery');
-
         $delivery->update(['status' => WebhookDelivery::STATUS_QUEUED]);
+
+        DeliverWebhookJob::dispatch($delivery->id)->onQueue('webhook-delivery');
 
         return [
             'duplicate' => false,

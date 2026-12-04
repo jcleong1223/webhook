@@ -97,6 +97,8 @@ return [
     */
 
     'waits' => [
+        'redis:webhook-delivery' => 60,
+        'redis:webhook-alerts' => 60,
         'redis:default' => 60,
     ],
 
@@ -199,7 +201,7 @@ return [
     'defaults' => [
         'supervisor-1' => [
             'connection' => 'redis',
-            'queue' => ['default'],
+            'queue' => ['webhook-delivery', 'webhook-alerts', 'default'],
             'balance' => 'auto',
             'autoScalingStrategy' => 'time',
             'maxProcesses' => 1,

@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Http;
  */
 class HttpWebhookTransport implements WebhookTransport
 {
+
     public function send(string $url, string $body, array $headers, int $connectTimeout, int $timeout): array
     {
         $startTime = microtime(true);

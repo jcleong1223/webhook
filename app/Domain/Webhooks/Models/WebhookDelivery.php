@@ -162,4 +162,33 @@ class WebhookDelivery extends Model
 
         return false;
     }
+
+    /**
+     * Atomic CAS transition: pending/queued/retry_scheduled → cancelled (spec §22.4).
+     *
+     * Only deliveries that are still waiting can be cancelled; an in-flight
+     * (processing) or terminal (delivered/failed_permanently/cancelled) delivery
+     * is left untouched. Returns true when this call performed the cancellation.
+     * Clears next_attempt_at so reconciliation will not requeue it.
+     */
+    public function transitionToCancelled(): bool
+    {
+        $affected = static::where('id', $this->id)
+            ->whereIn('status', [
+                self::STATUS_PENDING,
+                self::STATUS_QUEUED,
+                self::STATUS_RETRY_SCHEDULED,
+            ])
+            ->update([
+                'status'          => self::STATUS_CANCELLED,
+                'next_attempt_at' => null,
+            ]);
+
+        if ($affected > 0) {
+            $this->refresh();
+            return true;
+        }
+
+        return false;
+    }
 }

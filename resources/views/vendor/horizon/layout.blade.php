@@ -139,8 +139,18 @@
 
 
                     <li class="nav-item mt-4">
-                        <span class="nav-link px-0 text-uppercase small fw-semibold text-muted">Report</span>
+                        <span class="nav-link px-0 text-uppercase small fw-semibold text-muted">Manage</span>
                     </li>
+
+                    <li class="nav-item">
+                        <a href="{{ route('admin.user.index') }}" class="nav-link d-flex align-items-center">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512" width="1em" height="1em" fill="currentColor" class="me-10 fa-fw" aria-hidden="true">
+                                <path d="M96 128a80 80 0 1 0 0-160 80 80 0 1 0 0 160zm0 32C43 160 0 203 0 256v48c0 17.7 14.3 32 32 32h128c17.7 0 32-14.3 32-32v-48c0-53-43-96-96-96zm448-32a80 80 0 1 0 0-160 80 80 0 1 0 0 160zm-32 32c-53 0-96 43-96 96v48c0 17.7 14.3 32 32 32h128c17.7 0 32-14.3 32-32v-48c0-53-43-96-96-96zM320 256a96 96 0 1 0 0-192 96 96 0 1 0 0 192zm0 32c-70.7 0-128 57.3-128 128v32c0 17.7 14.3 32 32 32h192c17.7 0 32-14.3 32-32v-32c0-70.7-57.3-128-128-128z"/>
+                            </svg>
+                            <span>Users</span>
+                        </a>
+                    </li>
+
                     @canany(['api-client.view', 'api-client.view-any'])
                     <li class="nav-item">
                         <a href="{{ route('admin.api-client.index') }}" class="nav-link d-flex align-items-center">
@@ -210,20 +220,6 @@
                     </li>
                     @endcanany
 
-
-                    <li class="nav-item mt-4">
-                        <span class="nav-link px-0 text-uppercase small fw-semibold text-muted">Admin</span>
-                    </li>
-
-                    <li class="nav-item">
-                        <a href="{{ route('admin.user.index') }}" class="nav-link d-flex align-items-center">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512" width="1em" height="1em" fill="currentColor" class="me-10 fa-fw" aria-hidden="true">
-                                <path d="M96 128a80 80 0 1 0 0-160 80 80 0 1 0 0 160zm0 32C43 160 0 203 0 256v48c0 17.7 14.3 32 32 32h128c17.7 0 32-14.3 32-32v-48c0-53-43-96-96-96zm448-32a80 80 0 1 0 0-160 80 80 0 1 0 0 160zm-32 32c-53 0-96 43-96 96v48c0 17.7 14.3 32 32 32h128c17.7 0 32-14.3 32-32v-48c0-53-43-96-96-96zM320 256a96 96 0 1 0 0-192 96 96 0 1 0 0 192zm0 32c-70.7 0-128 57.3-128 128v32c0 17.7 14.3 32 32 32h192c17.7 0 32-14.3 32-32v-32c0-70.7-57.3-128-128-128z"/>
-                            </svg>
-                            <span>Users</span>
-                        </a>
-                    </li>
-
                     @canany(['role.view', 'role.view-any'])
                     <li class="nav-item">
                         <a href="{{ route('admin.role-permission.index') }}" class="nav-link d-flex align-items-center">
@@ -235,6 +231,23 @@
                     </li>
                     @endcanany
 
+
+                    <li class="nav-item mt-4">
+                        <span class="nav-link px-0 text-uppercase small fw-semibold text-muted">Report</span>
+                    </li>
+                    @canany(['role.view', 'role.view-any'])
+                    <li class="nav-item">
+                        <a href="{{ route('admin.audit-log.index') }}" class="nav-link d-flex align-items-center">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="1em" height="1em" fill="currentColor" class="me-10 fa-fw" aria-hidden="true">
+                                <path d="M464 128H272l-64-64H48C21.49 64 0 85.49 0 112v288c0 26.51 21.49 48 48 48h416c26.51 0 48-21.49 48-48V176c0-26.51-21.49-48-48-48z"/>
+                            </svg>
+                            <span>Audit Log</span>
+                        </a>
+                    </li>
+                    @endcanany
+
+                    <br/><br/>
+                    <hr/>
                     <li class="nav-item">
                         <a href="{{ route('admin.user.edit', Auth::user()->id) }}" class="nav-link d-flex align-items-center">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" width="1em" height="1em" fill="currentColor" class="me-10 fa-fw" aria-hidden="true">
