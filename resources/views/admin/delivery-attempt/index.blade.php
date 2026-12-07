@@ -331,7 +331,6 @@
                     'Accept': 'application/json'
                 },
                 success: function (response) {
-                    console.log(response)
                     $body.html(buildDetailHtml(response.attempt));
                 },
                 error: function () {

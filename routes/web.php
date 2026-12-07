@@ -82,6 +82,7 @@ Route::middleware(['auth', 'role:super-administrator|support-administrator|tenan
             });
 
             Route::post('/{id}/redeliver', [WebhookDeliveryController::class, 'redeliver'])->name('redeliver')->middleware('permission:webhook-delivery.redeliver');
+            Route::post('/bulk-redeliver', [WebhookDeliveryController::class, 'bulkRedeliver'])->name('bulk-redeliver')->middleware('permission:webhook-delivery.redeliver');
             Route::post('/{id}/cancel', [WebhookDeliveryController::class, 'cancel'])->name('cancel')->middleware('permission:webhook-delivery.cancel');
         });
 
@@ -126,7 +127,8 @@ Route::middleware(['auth', 'role:super-administrator|support-administrator|tenan
         Route::prefix('audit-log')->as('audit-log.')->group(function () {
             Route::middleware('permission:audit-log.view')->group(function () {
                 Route::get('/', [AuditLogController::class, 'index'])->name('index');
-                Route::get('/datatable', [AuditLogController::class, 'usersDatatable'])->name('datatable');
+                Route::get('/datatable', [AuditLogController::class, 'auditDatatable'])->name('datatable');
+                Route::get('/{id}', [AuditLogController::class, 'show'])->name('show');
             });
         });
     });

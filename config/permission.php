@@ -218,53 +218,14 @@ return [
     ],
 
     'modules' => [
-        'user' => [
-            'label' => 'User',
-            'actions' => ['view', 'view-any', 'create', 'update', 'update-any', 'delete'],
-        ],
-
-        'role' => [
-            'label' => 'Role',
-            'actions' => ['view', 'view-any', 'create', 'update', 'delete'],
-        ],
-
-        'permission' => [
-            'label' => 'Permission',
-            'actions' => ['view', 'create', 'delete'],
-        ],
 
         'api-client' => [
             'label' => 'API Client',
             'actions' => ['view', 'create', 'update', 'delete'],
         ],
 
-        'webhook-event' => [
-            'label' => 'Webhook Event',
-            'actions' => ['view'],
-        ],
-
-        'webhook-delivery' => [
-            'label' => 'Webhook Delivery',
-            'actions' => ['view', 'view-any', 'redeliver', 'cancel'],
-        ],
-
-        'endpoint-health' => [
-            'label' => 'Endpoint Health',
-            'actions' => ['view', 'view-any'],
-        ],
-
-        'delivery-attempt' => [
-            'label' => 'Attempt History',
-            'actions' => ['view', 'view-any'],
-        ],
-
-        'monitoring' => [
-            'label' => 'Monitoring',
-            'actions' => ['view', 'view-any', 'manage'],
-        ],
-
-        'metric' => [
-            'label' => 'Metric',
+        'audit-log' => [
+            'label' => 'Audit Log',
             'actions' => ['view', 'view-any'],
         ],
 
@@ -273,18 +234,18 @@ return [
             'actions' => ['view', 'view-any'],
         ],
 
-        'pending-job' => [
-            'label' => 'Pending Job',
-            'actions' => ['view', 'view-any'],
-        ],
-
         'completed-job' => [
             'label' => 'Completed Job',
             'actions' => ['view', 'view-any'],
         ],
 
-        'silenced-job' => [
-            'label' => 'Silenced Job',
+        'delivery-attempt' => [
+            'label' => 'Attempt History',
+            'actions' => ['view', 'view-any'],
+        ],
+
+        'endpoint-health' => [
+            'label' => 'Endpoint Health',
             'actions' => ['view', 'view-any'],
         ],
 
@@ -292,6 +253,52 @@ return [
             'label' => 'Failed Job',
             'actions' => ['view', 'view-any'],
         ],
+
+        'metric' => [
+            'label' => 'Metric',
+            'actions' => ['view', 'view-any'],
+        ],
+
+        'monitoring' => [
+            'label' => 'Monitoring',
+            'actions' => ['view', 'view-any', 'manage'],
+        ],
+
+        'pending-job' => [
+            'label' => 'Pending Job',
+            'actions' => ['view', 'view-any'],
+        ],
+
+        'permission' => [
+            'label' => 'Permission',
+            'actions' => ['view', 'create', 'delete'],
+        ],
+
+        'role' => [
+            'label' => 'Role',
+            'actions' => ['view', 'view-any', 'create', 'update', 'delete'],
+        ],
+
+        'silenced-job' => [
+            'label' => 'Silenced Job',
+            'actions' => ['view', 'view-any'],
+        ],
+
+        'user' => [
+            'label' => 'User',
+            'actions' => ['view', 'view-any', 'create', 'update', 'update-any', 'delete'],
+        ],
+
+        'webhook-delivery' => [
+            'label' => 'Webhook Delivery',
+            'actions' => ['view', 'view-any', 'redeliver', 'cancel'],
+        ],
+
+        'webhook-event' => [
+            'label' => 'Webhook Event',
+            'actions' => ['view'],
+        ],
+
     ],
 
 ];

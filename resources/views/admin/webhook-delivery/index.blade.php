@@ -160,10 +160,27 @@
                 </button>
             </div>
 
+            @can('webhook-delivery.redeliver')
+            <div class="d-flex align-items-center justify-content-start gap-3 mb-2">
+                <span class="badge text-bg-secondary delivery-selection-count mb-4 align-self-center">0 selected</span>
+                <button type="button" class="btn btn-sm btn-warning mb-4 bulk-redeliver-btn" disabled>
+                    <i class="fa-solid fa-refresh me-1"></i> Bulk Redeliver
+                </button>
+            </div>
+            @endcan
+
 
             <div class="table-responsive"><table id="webhook-delivery-table" class="table table-hover table-responsive w-100">
                 <thead>
                     <tr>
+                        <th>
+                            <input
+                                type="checkbox"
+                                class="form-check-input border-light"
+                                id="delivery-select-all"
+                                title="Select all"
+                            >
+                        </th>
                         <th>No.</th>
                         <th>Tenant</th>
                         <th>Event ID</th>
@@ -194,6 +211,126 @@
 @section('script')
 <script>
     document.addEventListener('DOMContentLoaded', function () {
+
+        // ── Bulk redelivery selection state (spec §23.2) ──────────────────
+        // The table is serverSide, so it only ever holds the current page.
+        // Keep selections in a Set so they survive paging and the header
+        // "check all" reflects every loaded row, not just the visible one.
+        var MAX_BULK = 20;
+        var selectedDeliveryIds = new Set();
+        var $selectAll = $('#delivery-select-all');
+
+        function syncHeaderCheckbox() {
+            var enabledCount = $('#webhook-delivery-table tbody input.delivery-select-row:not(:disabled)').length;
+            var pageChecked = $('#webhook-delivery-table tbody input.delivery-select-row:checked').length;
+
+            $selectAll
+                .prop('disabled', enabledCount === 0)
+                .prop('checked', enabledCount > 0 && pageChecked === enabledCount)
+                .prop('indeterminate', pageChecked > 0 && pageChecked < enabledCount);
+        }
+
+        function updateSelectionUi() {
+            $('.delivery-selection-count').text(selectedDeliveryIds.size + ' selected');
+            $('.bulk-redeliver-btn').prop('disabled', selectedDeliveryIds.size === 0);
+            syncHeaderCheckbox();
+        }
+
+        // After every redraw (paging / sorting / new data) restore checkbox
+        // state from the Set, then refresh header + counter.
+        $('#webhook-delivery-table').on('draw.dt', function () {
+            $('#webhook-delivery-table tbody input.delivery-select-row').each(function () {
+                this.checked = selectedDeliveryIds.has(this.value);
+            });
+            updateSelectionUi();
+        });
+
+        $(document).on('change', '#delivery-select-all', function () {
+            var check = this.checked;
+
+            $('#webhook-delivery-table tbody input.delivery-select-row:not(:disabled)').each(function () {
+                this.checked = check;
+                if (check) {
+                    selectedDeliveryIds.add(this.value);
+                } else {
+                    selectedDeliveryIds.delete(this.value);
+                }
+            });
+
+            updateSelectionUi();
+        });
+
+        $(document).on('change', '.delivery-select-row', function () {
+            if (this.checked) {
+                selectedDeliveryIds.add(this.value);
+            } else {
+                selectedDeliveryIds.delete(this.value);
+            }
+            updateSelectionUi();
+        });
+
+        // ── Bulk redeliver submission ─────────────────────────────────────
+        $(document).on('click', '.bulk-redeliver-btn', function () {
+            var ids = Array.from(selectedDeliveryIds);
+
+            if (ids.length === 0) {
+                return;
+            }
+
+            if (ids.length > MAX_BULK) {
+                Swal.fire('Too many selected', 'Select up to ' + MAX_BULK + ' deliveries at a time (currently ' + ids.length + ').', 'warning');
+                return;
+            }
+
+            Swal.fire({
+                title: 'Redeliver ' + ids.length + ' deliver' + (ids.length === 1 ? 'y' : 'ies') + '?',
+                text: 'A new delivery cycle will be created for each.',
+                icon: 'question',
+                input: 'text',
+                inputLabel: 'Reason (optional)',
+                inputPlaceholder: 'e.g. Endpoint outage resolved',
+                showCancelButton: true,
+                confirmButtonText: 'Yes, redeliver'
+            }).then(function (result) {
+                if (!result.isConfirmed) {
+                    $('.bulk-redeliver-btn').prop('disabled', false);
+                    return;
+                }
+
+                $('.bulk-redeliver-btn').prop('disabled', true);
+
+                $.ajax({
+                    url: "{{ url('admin/webhook-delivery/bulk-redeliver') }}",
+                    type: 'POST',
+                    dataType: 'json',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+                    },
+                    data: { ids: ids, reason: result.value || '' },
+                    success: function (response) {
+                        selectedDeliveryIds.clear();
+                        Swal.fire(
+                            response.success ? 'Done!' : 'Completed with issues',
+                            response.message || 'Bulk redelivery finished.',
+                            response.success ? 'success' : 'warning'
+                        ).then(function () {
+                            $('#webhook-delivery-table').DataTable().ajax.reload(null, false);
+                        });
+                    },
+                    error: function (xhr) {
+                        Swal.fire(
+                            'Error!',
+                            (xhr.responseJSON && xhr.responseJSON.message) || 'Unable to redeliver the selected deliveries.',
+                            'error'
+                        ).then(function () {
+                            $('.bulk-redeliver-btn').prop('disabled', selectedDeliveryIds.size === 0);
+                        });
+                    }
+                });
+            });
+        });
+
         $('#webhook-delivery-table').DataTable({
             processing: true,
             serverSide: true,
@@ -253,6 +390,7 @@
                 { orderable: true, targets: [15] },
             ],
             columns: [
+                { data: 'checkbox', name: 'checkbox', orderable: false, searchable: false },
                 { data: 'DT_RowIndex', name: 'DT_RowIndex', orderable: false, searchable: false },
                 { data: 'tenant_id', name: 'tenant_id', orderable: true, searchable: true },
                 { data: 'webhook_event_id', name: 'webhook_event_id', orderable: true, searchable: true },
@@ -289,6 +427,7 @@
                 return;
             }
 
+            selectedDeliveryIds.clear();
             $('#webhook-delivery-table').DataTable().ajax.reload();
             e.preventDefault();
         });
@@ -300,6 +439,7 @@
             $('#start_date').val('');
             $('#end_date').val('');
             $('#daterange-filter').val('');
+            selectedDeliveryIds.clear();
             $('#webhook-delivery-table').DataTable().ajax.reload();
 
             e.preventDefault();

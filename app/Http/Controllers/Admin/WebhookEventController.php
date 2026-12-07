@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Domain\Webhooks\Models\InternalApiClient;
 use App\Domain\Webhooks\Models\WebhookDelivery;
 use App\Domain\Webhooks\Models\WebhookEvent;
 use App\Http\Controllers\Controller;
@@ -20,6 +21,8 @@ class WebhookEventController extends Controller
 
     public function index()
     {
+        $clients =InternalApiClient::active()->select('name', 'id')->get();
+
         $tenants = WebhookEvent::query()
             ->whereNotNull('tenant_code')
             ->distinct()
@@ -38,7 +41,7 @@ class WebhookEventController extends Controller
             ->orderBy('event_type')
             ->pluck('event_type');
 
-        return view($this->folder . '.index', compact('tenants', 'merchants', 'eventTypes'));
+        return view($this->folder . '.index', compact('tenants', 'merchants', 'eventTypes', 'clients'));
     }
 
     public function webhookEventsDatatable(Request $request)
@@ -47,6 +50,9 @@ class WebhookEventController extends Controller
                         ->select('webhook_events.*')
                         ->leftJoin('webhook_deliveries', 'webhook_deliveries.webhook_event_id', '=', 'webhook_events.id')
                         ->with(['delivery'])
+                        ->when($request->client, function ($query) use ($request) {
+                            return $query->where('internal_api_client_id', $request->client);
+                        })
                         ->when($request->tenant, function ($query) use ($request) {
                             return $query->where('tenant_code', $request->tenant);
                         })
@@ -67,6 +73,9 @@ class WebhookEventController extends Controller
             ->addIndexColumn()
             ->editColumn('occurred_at', function ($webhookEvent) {
                 return $webhookEvent->occurred_at ? $webhookEvent->occurred_at->format('Y-m-d H:i:s') : '-';
+            })
+            ->editColumn('client', function ($webhookEvent) {
+                return $webhookEvent->client ? $webhookEvent->client->name : '-';
             })
             ->editColumn('payload', function ($webhookEvent) {
                 $payloadJson = e(json_encode($webhookEvent->payload));

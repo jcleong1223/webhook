@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Domain\Webhooks\Enums\AuditLogAction;
 use App\Domain\Webhooks\Jobs\DeliverWebhookJob;
 use App\Domain\Webhooks\Models\WebhookDelivery;
 use App\Domain\Webhooks\Models\WebhookEvent;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Services\WebhookDeliveryService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -19,7 +21,7 @@ class WebhookDeliveryController extends Controller
 {
     protected $folder = '';
 
-    public function __construct()
+    public function __construct(protected WebhookDeliveryService $webhookDeliveryService)
     {
         $this->folder = 'admin.webhook-delivery';
     }
@@ -102,6 +104,9 @@ class WebhookDeliveryController extends Controller
                             });
 
         return DataTables::of($webhookDelivery)
+            ->addColumn('checkbox', function ($webhookDelivery) {
+                return '<input name="selected[]" value="' . $webhookDelivery->id . '" class="form-check-input border-light" type="checkbox" ></input>';
+            })
             ->addIndexColumn()
             ->editColumn('event_type', function ($webhookDelivery) {
                 return $webhookDelivery->event ? $webhookDelivery->event->event_type : '-';
@@ -162,13 +167,36 @@ class WebhookDeliveryController extends Controller
             ->editColumn('created_at', function ($webhookDelivery) {
                 return $webhookDelivery->created_at ? $webhookDelivery->created_at->format('Y-m-d H:i:s') : '-';
             })
+            ->addColumn('checkbox', function ($webhookDelivery) {
+                // Bulk redelivery targets the same states as single redelivery (spec §23.2).
+                $redeliverable = ! in_array($webhookDelivery->status, [
+                    WebhookDelivery::STATUS_PENDING,
+                    WebhookDelivery::STATUS_QUEUED,
+                    WebhookDelivery::STATUS_PROCESSING,
+                    WebhookDelivery::STATUS_RETRY_SCHEDULED,
+                    WebhookDelivery::STATUS_DELIVERED,
+                ], true);
+
+                $attrs = 'class="delivery-select-row form-check-input border-light" value="' . e($webhookDelivery->id) . '" data-status="' . e($webhookDelivery->status) . '"';
+
+                return $redeliverable
+                    ? '<input type="checkbox" ' . $attrs . '>'
+                    : '<input type="checkbox" ' . $attrs . ' disabled title="Delivery is not redeliverable">';
+            })
             ->addColumn('action', function ($webhookDelivery) {
-                return sprintf(
-                '<a href="'. route('admin.webhook-delivery.show',$webhookDelivery->id) .'" style="font-size: 12px; cursor: pointer" class="btn-sm btn-primary" ><i class="fa fa-eye" aria-hidden="true"></i></a>',
+
+                $html = '<div class="btn-group gap-2">';
+
+                $html .= sprintf(
+                    '<a href="' . route('admin.webhook-delivery.show', $webhookDelivery->id) . '" style="font-size: 12px; cursor: pointer" class="btn-sm btn-primary" ><i class="fa fa-eye" aria-hidden="true"></i></a>',
                     $webhookDelivery->id
                 );
+
+                $html .= '</div>';
+
+                return $html;
             })
-            ->rawColumns(['action', 'last_http_status', 'last_error_code', 'status'])
+            ->rawColumns(['action', 'last_http_status', 'last_error_code', 'status', 'checkbox'])
             ->orderColumn('event_type', 'webhook_events.event_type $1')
             ->make(true);
     }
@@ -194,7 +222,7 @@ class WebhookDeliveryController extends Controller
             ]);
         }
 
-        AuditLog::record('webhook_delivery.cancelled', $webhookDelivery, $validated['reason'] ?? null, [
+        AuditLog::record(AuditLogAction::DELIVERY_CANCELLED->value, $webhookDelivery, $validated['reason'] ?? null, [
             'tenant_id' => $webhookDelivery->tenant_id,
         ]);
 
@@ -222,28 +250,64 @@ class WebhookDeliveryController extends Controller
             ]);
         }
 
-        // Manual redelivery creates a NEW delivery cycle (spec §23.1): same event,
-        // new delivery ID, fresh attempt_count. Persist status=queued BEFORE
-        // dispatching so a fast worker cannot be clobbered by a post-dispatch update.
-        $newDelivery = WebhookDelivery::create([
-            'internal_api_client_id' => $webhookDelivery->internal_api_client_id,
-            'tenant_id' => $webhookDelivery->tenant_id,
-            'webhook_event_id' => $webhookDelivery->webhook_event_id,
-            'endpoint_snapshot_id' => $webhookDelivery->endpoint_snapshot_id,
-            'status' => WebhookDelivery::STATUS_QUEUED,
-        ]);
+        $deliveryService = $this->webhookDeliveryService->redeliverAction($webhookDelivery, $validated);
 
-        DeliverWebhookJob::dispatch($newDelivery->id)->onQueue('webhook-delivery');
-
-        AuditLog::record('webhook_delivery.redelivered', $newDelivery, $validated['reason'] ?? null, [
-            'tenant_id' => $newDelivery->tenant_id,
-            'source_delivery_id' => $webhookDelivery->id,
-        ]);
+        if($deliveryService['success'])
+        {
+            return response()->json([
+                'success' => true,
+                'deliveryId' => $deliveryService['delivery']->id,
+                'message' => 'Delivery redelivered successfully.',
+            ]);
+        }
 
         return response()->json([
-            'success' => true,
-            'deliveryId' => $newDelivery->id,
-            'message' => 'Delivery redelivered successfully.',
+            'success' => false,
+            'deliveryId' => null,
+            'message' => 'Delivery cannot be redelivered.',
+        ]);
+
+    }
+
+    public function bulkRedeliver(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'ids' => 'required|array',
+            'ids.*' => 'required|string|max:50',
+            'reason' => 'nullable|string|max:500',
+        ]);
+
+        $count = 0;
+
+        if($validator->fails())
+        {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+            ]);
+        }
+
+        $deliveries = WebhookDelivery::query()
+            ->whereIn('id', $request->input('ids'))
+            ->get();
+
+        foreach($deliveries as $delivery);
+        {
+            $deliveryService = $this->webhookDeliveryService->redeliverAction($delivery, $request->all());
+
+            $count += $deliveryService['success'] ? 1 : 0;
+        }
+
+        if ($count > 0) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Delivery redelivered successfully.',
+            ]);
+        }
+
+        return response()->json([
+            'success' => false,
+            'message' => 'Delivery cannot be redelivered.',
         ]);
     }
 }

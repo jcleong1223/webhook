@@ -391,7 +391,6 @@
                     @endcan
                 </div>
             </div>
-
         </div>
     </div>
 
@@ -417,8 +416,6 @@
 @section('script')
 <script>
     document.addEventListener('DOMContentLoaded', function () {
-        // Select2 tag input for allowed IPs.
-        // Copy-to-clipboard buttons for the one-time credentials panel.
         document.querySelectorAll('[data-copy-target]').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 var input = document.querySelector(btn.getAttribute('data-copy-target'));

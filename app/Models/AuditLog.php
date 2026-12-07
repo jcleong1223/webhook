@@ -43,7 +43,7 @@ class AuditLog extends Model
         return $this->belongsTo(InternalApiClient::class);
     }
 
-    public function actor()
+    public function actorUser()
     {
         return $this->belongsTo(User::class, 'actor');
     }

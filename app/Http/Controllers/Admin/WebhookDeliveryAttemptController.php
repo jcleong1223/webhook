@@ -79,7 +79,7 @@ class WebhookDeliveryAttemptController extends Controller
             })
             ->addColumn('action', function ($deliveryAttempt) {
                 return sprintf(
-                    '<a style="font-size: 12px; cursor: pointer" class="btn-sm btn-primary webhook-event-view-btn" data-id="%s" data-bs-toggle="modal" data-bs-target="#attemptModal"><i class="fa fa-eye" aria-hidden="true"></i></a>',
+                    '<a style="font-size: 12px; cursor: pointer" class="btn-sm btn-primary webhook-attempt-view-btn" data-id="%s" data-bs-toggle="modal" data-bs-target="#attemptModal"><i class="fa fa-eye" aria-hidden="true"></i></a>',
                     $deliveryAttempt->id
                 );
             })

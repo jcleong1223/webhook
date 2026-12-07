@@ -63,6 +63,11 @@ class WebhookEvent extends Model
     {
         return $this->hasOne(WebhookDelivery::class);
     }
+
+    public function client()
+    {
+        return $this->belongsTo(InternalApiClient::class, 'internal_api_client_id');
+    }
 }
 
 

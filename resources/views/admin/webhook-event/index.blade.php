@@ -72,6 +72,16 @@
         <div class="card-body card-bg-secondary ">
             <div class="d-flex align-items-center justify-content-start gap-3 mb-2">
                 <div class="form-group">
+                    <label for="client" class="form-label small">API Client</label>
+                    <select class="form-select form-select-sm @error('client') is-invalid @enderror" id="client"
+                            name="client">
+                        <option value="">All</option>
+                        @foreach ($clients as $client)
+                            <option value="{{ $client->id }}" @selected(old('client') === $client->id)>{{ $client->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="form-group">
                     <label for="tenant" class="form-label small">Tenant</label>
                     <select class="form-select form-select-sm @error('tenant') is-invalid @enderror" id="tenant"
                             name="tenant">
@@ -154,6 +164,7 @@
                     <tr>
                         <th>No.</th>
                         <th>Occurred At</th>
+                        <th>API Client</th>
                         <th>Tenant</th>
                         <th>Merchant</th>
                         <th>Event Type</th>
@@ -230,7 +241,8 @@
                 url: "{{ route('admin.webhook-event.datatable') }}",
                 type: "GET",
                 data: function(d){
-                    console.log($('#tenant').val());
+
+                    d.client = $('#client').val();
                     d.tenant = $('#tenant').val();
                     d.merchant = $('#merchant').val();
                     d.event_type = $('#event_type').val();
@@ -272,6 +284,7 @@
             columns: [
                 { data: 'DT_RowIndex', name: 'DT_RowIndex', orderable: false, searchable: false },
                 { data: 'occurred_at', name: 'occurred_at', orderable: true, searchable: true },
+                { data: 'client', name: 'client', orderable: true, searchable: true },
                 { data: 'tenant_code', name: 'tenant_code', orderable: true, searchable: true },
                 { data: 'merchant_name', name: 'merchant_name', orderable: true, searchable: true },
                 { data: 'event_type', name: 'event_type', orderable: true, searchable: true },
