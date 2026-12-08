@@ -49,12 +49,6 @@ class AuditLogController extends Controller
         $auditLog = AuditLog::query()
             ->select('audit_logs.*')
             ->leftJoin(
-                'users',
-                'audit_logs.actor',
-                '=',
-                'users.id'
-            )
-            ->leftJoin(
                 'internal_api_clients',
                 'audit_logs.internal_api_client_id',
                 '=',
@@ -106,29 +100,33 @@ class AuditLogController extends Controller
                 return $auditLog->internalApiClient ?  $auditLog->internalApiClient->name : '-';
             })
             ->editColumn('actor', function ($auditLog) {
-                return $auditLog->actorUser ? $auditLog->actorUser->name : '-';
+                // actor holds a user id as a string, or the literal "system" for
+                // console/cron actions. Prefer the name captured at write time so a
+                // deleted user still reads correctly in history.
+                return $auditLog->metadata['actor_name']
+                    ?? $auditLog->actorUser?->name
+                    ?? ($auditLog->actor === 'system' ? 'System' : $auditLog->actor);
             })
             ->editColumn('targetable_type', function ($auditLog) {
-                return str_replace('App\Domain\Webhooks\\', '', $auditLog->targetable_type) ?? '-';
+                return str_replace('App\\Domain\\Webhooks\\', '', (string) $auditLog->targetable_type);
             })
             ->editColumn('operation', function ($auditLog) {
 
-                $action = $auditLog->action;
+                $action = (string) $auditLog->action;
 
-                switch ($action) {
-                    case str_contains($action, 'created'):
-                        return '<span class="badge badge-sm badge-success">' . $action . '</span>';
-                    case str_contains($action, 'redelivered'):
-                        return '<span class="badge badge-sm badge-success">' . $action . '</span>';
-                    case str_contains($action, 'updated'):
-                        return '<span class="badge badge-sm badge-warning">' . $action . '</span>';
-                    case str_contains($action, 'cancelled'):
-                        return '<span class="badge badge-sm badge-warning">' . $action . '</span>';
-                    case str_contains($action, 'deleted'):
-                        return '<span class="badge badge-sm badge-danger">' . $action . '</span>';
-                    default:
-                        return '<span class="badge badge-sm badge-info">' . $action . '</span>';
-                }
+                // match(true) so the substrings are tested explicitly; a switch on
+                // $action against str_contains() only ever matched by loose comparison.
+                // A redelivery is a recovery action, not a success, so it gets its own tone.
+                $badge = match (true) {
+                    str_contains($action, 'created') => 'badge-success',
+                    str_contains($action, 'updated') => 'badge-warning',
+                    str_contains($action, 'cancelled') => 'badge-warning',
+                    str_contains($action, 'deleted') => 'badge-danger',
+                    str_contains($action, 'redelivered') => 'badge-info',
+                    default => 'badge-secondary',
+                };
+
+                return '<span class="badge badge-sm ' . $badge . '">' . e($action) . '</span>';
             })
             ->editColumn('metadata', function ($auditLog) {
                 $metadataJson = e(json_encode($auditLog->metadata));
@@ -142,14 +140,14 @@ class AuditLogController extends Controller
             ->editColumn('created_at', function ($auditLog) {
                 return $auditLog->created_at ? $auditLog->created_at->format('Y-m-d H:i:s') : '-';
             })
-            ->addColumn('action', function ($webhookEvent) {
+            ->addColumn('view', function ($auditLog) {
 
                 $html = '';
 
                 if (auth()->user()->can('webhook-event.view')) {
                     $html .= sprintf(
                     '<a style="font-size: 12px; cursor: pointer" class="btn-sm btn-primary audit-log-view-btn" data-id="%s" data-bs-toggle="modal" data-bs-target="#auditLogViewModal"><i class="fa fa-eye" aria-hidden="true"></i></a>',
-                        $webhookEvent->id
+                        $auditLog->id
                     );
                 } else {
                     $html .= '-';
@@ -157,11 +155,19 @@ class AuditLogController extends Controller
 
                 return $html;
             })
-            ->rawColumns(['action', 'operation', 'metadata'])
+            ->rawColumns(['view', 'operation', 'metadata'])
             ->orderColumn('created_at', 'audit_logs.created_at $1')
             ->orderColumn('client', 'internal_api_clients.name $1')
+            ->orderColumn('actor', 'audit_logs.actor + 0 $1')
             ->filterColumn('client', function ($query, $keyword) {
                 $query->where('internal_api_clients.name', 'like', "%{$keyword}%");
+            })
+            ->filterColumn('actor', function ($query, $keyword) {
+                // No users join here, so search both the stored id and the user name.
+                $query->where(function ($q) use ($keyword) {
+                    $q->where('audit_logs.actor', 'like', "%{$keyword}%")
+                        ->orWhereHas('actorUser', fn ($u) => $u->where('name', 'like', "%{$keyword}%"));
+                });
             })
             ->filterColumn('operation', function ($query, $keyword) {
                 $query->where('audit_logs.action', 'like', "%{$keyword}%");

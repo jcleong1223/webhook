@@ -296,7 +296,7 @@
                 { data: 'metadata', name: 'metadata', orderable: false, searchable: false },
                 { data: 'remarks', name: 'remarks', orderable: true, searchable: true },
                 { data: 'created_at', name: 'created_at', orderable: true, searchable: false },
-                { data: 'action', name: 'action', orderable: false, searchable: false },
+                { data: 'view', name: 'view', orderable: false, searchable: false },
             ],
         });
 

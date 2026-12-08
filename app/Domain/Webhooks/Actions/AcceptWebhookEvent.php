@@ -9,6 +9,7 @@ use App\Domain\Webhooks\Models\WebhookEndpointSnapshot;
 use App\Domain\Webhooks\Models\WebhookEvent;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Ingestion pipeline for POST /api/internal/v1/webhook-events (spec §7.3):
@@ -93,7 +94,23 @@ class AcceptWebhookEvent
 
         $delivery->update(['status' => WebhookDelivery::STATUS_QUEUED]);
 
-        DeliverWebhookJob::dispatch($delivery->id)->onQueue('webhook-delivery');
+        // Dispatch happens after the transaction committed, so this is the one window
+        // where a queue outage can strand a row in "queued". Hand it to the reconciler
+        // instead of leaving it there: the event is already durable, so the request
+        // still succeeds and the delivery starts again within a minute (§20.5).
+        try {
+            DeliverWebhookJob::dispatch($delivery->id)->onQueue('webhook-delivery');
+        } catch (\Throwable $e) {
+            $delivery->update([
+                'status' => WebhookDelivery::STATUS_RETRY_SCHEDULED,
+                'next_attempt_at' => now(),
+            ]);
+
+            Log::error('Ingestion delivery dispatch failed, handed to reconciliation', [
+                'delivery_id' => $delivery->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
 
         return [
             'duplicate' => false,

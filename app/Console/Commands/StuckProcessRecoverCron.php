@@ -5,25 +5,15 @@ namespace App\Console\Commands;
 use App\Domain\Webhooks\Enums\WebhookErrorCode;
 use App\Domain\Webhooks\Jobs\DeliverWebhookJob;
 use App\Domain\Webhooks\Models\WebhookDelivery;
-use Illuminate\Console\Attributes\Description;
-use Illuminate\Console\Attributes\Signature;
+use App\Domain\Webhooks\Models\WebhookDeliveryAttempt;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
-#[Signature('app:stuck-process-recover-cron')]
-#[Description('Command description')]
 class StuckProcessRecoverCron extends Command
 {
     protected $signature = 'app:stuck-process-recover-cron';
 
-    protected $description = 'Cron to find processing deliveries older than 5 min with no attempt, create a diagnostic attempt, requeue or fail';
-
-    /**
-     * How long a delivery may sit in processing before it is considered abandoned
-     * (§20.5). Must stay above the queue worker timeout, otherwise a live attempt
-     * gets recovered while it is still running.
-     */
-    private const STUCK_AFTER_MINUTES = 5;
+    protected $description = 'Cron to find processing deliveries older than the recovery threshold with no recorded attempt, write a diagnostic attempt, then requeue or fail';
 
     /**
      * Execute the console command.
@@ -47,7 +37,7 @@ class StuckProcessRecoverCron extends Command
         // starts, which is the §20.5 clock. Reading deliveries directly instead of
         // walking WebhookEvent::whereHas('delivery') avoids a latestOfMany subquery
         // plus a per-row reload, and lets the status index narrow the scan.
-        $stuckBefore = now()->subMinutes(self::STUCK_AFTER_MINUTES);
+        $stuckBefore = now()->subMinutes((int) config('webhook.stuck_processing_minutes', 5));
 
         WebhookDelivery::where('status', WebhookDelivery::STATUS_PROCESSING)
             ->where('last_attempt_at', '<', $stuckBefore)
@@ -80,6 +70,31 @@ class StuckProcessRecoverCron extends Command
 
                             if ($claimed === 0) {
                                 return;
+                            }
+
+                            // §20.5: a worker that died mid-attempt leaves no attempt row,
+                            // so write a diagnostic one to explain the terminal status.
+                            // Only when the current attempt number is genuinely missing,
+                            // so a re-run never duplicates history.
+                            $attemptRecorded = WebhookDeliveryAttempt::where('delivery_id', $stuckDelivery->id)
+                                ->where('attempt_number', max(1, (int) $stuckDelivery->attempt_count))
+                                ->exists();
+
+                            if (! $attemptRecorded) {
+                                WebhookDeliveryAttempt::create([
+                                    'internal_api_client_id' => $stuckDelivery->internal_api_client_id,
+                                    'tenant_id' => $stuckDelivery->tenant_id,
+                                    'delivery_id' => $stuckDelivery->id,
+                                    'attempt_number' => max(1, (int) $stuckDelivery->attempt_count),
+                                    'request_timestamp' => $stuckDelivery->last_attempt_at ?? now(),
+                                    'request_headers_sanitized' => [],
+                                    'request_body_hash' => '',
+                                    'response_status' => null,
+                                    'duration_ms' => null,
+                                    'error_type' => WebhookErrorCode::CONNECTION_TIMEOUT->value,
+                                    'error_message' => 'No attempt was recorded: the worker did not finish this attempt (stuck processing recovery)',
+                                    'attempted_at' => $stuckDelivery->last_attempt_at ?? now(),
+                                ]);
                             }
 
                             $maxAttempts = $stuckDelivery->snapshot?->max_attempts

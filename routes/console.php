@@ -11,10 +11,12 @@ Artisan::command('inspire', function () {
 
 Schedule::command('app:retry-reconciliation-cron')
     ->everyMinute()
+    ->onOneServer()
     ->withoutOverlapping();
 
 Schedule::command('app:stuck-process-recover-cron')
     ->everyFiveMinutes()
+    ->onOneServer()
     ->withoutOverlapping();
 
 Schedule::command("data:cleanup --webhook_event_delivery")
@@ -22,10 +24,6 @@ Schedule::command("data:cleanup --webhook_event_delivery")
     ->onOneServer()
     ->evenInMaintenanceMode();
 
-// Delivery attempts are the largest table (sanitized headers plus a response
-// excerpt per attempt) and §26 retains them for a shorter window than the
-// deliveries they belong to, so they need their own run rather than waiting
-// for the 12-month event purge.
 Schedule::command("data:cleanup --delivery_attempt")
     ->weeklyOn(0, '3:00')
     ->onOneServer()

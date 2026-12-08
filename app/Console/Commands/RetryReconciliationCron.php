@@ -4,12 +4,8 @@ namespace App\Console\Commands;
 
 use App\Domain\Webhooks\Jobs\DeliverWebhookJob;
 use App\Domain\Webhooks\Models\WebhookDelivery;
-use Illuminate\Console\Attributes\Description;
-use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-#[Signature('app:retry-reconciliation-cron')]
-#[Description('Command description')]
 class RetryReconciliationCron extends Command
 {
 

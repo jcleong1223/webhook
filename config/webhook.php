@@ -13,5 +13,36 @@ return [
     'allow_redirects' => env('WEBHOOK_ALLOW_REDIRECTS', false),
     'warning_attempt' => env('WEBHOOK_WARNING_ATTEMPT', 3),
     'degraded_failure_count' => env('WEBHOOK_DEGRADED_FAILURE_COUNT', 10),
-    'down_failure_count' => env('WEBHOOK_DOWN_FAILURE_COUNT', 20)
+    'down_failure_count' => env('WEBHOOK_DOWN_FAILURE_COUNT', 20),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Data retention, in months (spec §26)
+    |--------------------------------------------------------------------------
+    |
+    | Read by the data:cleanup command. Attempts are kept for less time than
+    | the deliveries they belong to, because every attempt row carries
+    | sanitized headers plus a response excerpt.
+    |
+    */
+
+    'retention' => [
+        'webhook_event_delivery' => (int) env('WEBHOOK_RETENTION_EVENTS_MONTHS', 12),
+        'delivery_attempt' => (int) env('WEBHOOK_RETENTION_ATTEMPTS_MONTHS', 6),
+        'webhook_alert' => (int) env('WEBHOOK_RETENTION_ALERTS_MONTHS', 12),
+        'audit_log' => (int) env('WEBHOOK_RETENTION_AUDIT_MONTHS', 24),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Stuck processing recovery (spec §20.5)
+    |--------------------------------------------------------------------------
+    |
+    | How long a delivery may stay in processing before the recovery cron
+    | treats the worker as gone. Keep this above the queue worker timeout,
+    | otherwise a live attempt gets recovered while it is still running.
+    |
+    */
+
+    'stuck_processing_minutes' => (int) env('WEBHOOK_STUCK_PROCESSING_MINUTES', 5),
 ];

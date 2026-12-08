@@ -112,7 +112,19 @@ class WebhookDeliveryService
         try {
             DeliverWebhookJob::dispatch($newDelivery->id)->onQueue('webhook-delivery');
         } catch (\Throwable $e) {
-            Log::error('Redelivery job dispatch failed', [
+            // Not a dead end: hand the row to the reconciler rather than leaving it
+            // flagged as queued with nothing queued behind it.
+            WebhookDelivery::where('id', $newDelivery->id)
+                ->where('status', WebhookDelivery::STATUS_QUEUED)
+                ->update([
+                    'status' => WebhookDelivery::STATUS_RETRY_SCHEDULED,
+                    'next_attempt_at' => now(),
+                ]);
+
+            // Keep the returned model honest: the caller reads status off it.
+            $newDelivery->refresh();
+
+            Log::error('Redelivery job dispatch failed, handed to reconciliation', [
                 'delivery_id' => $newDelivery->id,
                 'error' => $e->getMessage(),
             ]);

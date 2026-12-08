@@ -7,9 +7,8 @@ use App\Domain\Webhooks\Models\WebhookDelivery;
 use App\Domain\Webhooks\Models\WebhookDeliveryAttempt;
 use App\Domain\Webhooks\Models\WebhookEvent;
 use App\Models\AuditLog;
-use Illuminate\Console\Attributes\Description;
-use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Support\Carbon;
 use InvalidArgumentException;
 
 class OldDataCleanup extends Command
@@ -19,7 +18,8 @@ class OldDataCleanup extends Command
                             {--webhook_event_delivery : Run cleanup for webhook events}
                             {--delivery_attempt : Run cleanup for delivery attempts}
                             {--webhook_alert : Run cleanup for webhook alerts}
-                            {--audit_log : Run cleanup for audit logs}';
+                            {--audit_log : Run cleanup for audit logs}
+                            {--dry-run : Report what would be removed without deleting anything}';
 
     protected $description = 'Clean up old records for a specified target';
 
@@ -45,10 +45,10 @@ class OldDataCleanup extends Command
         }
 
         match($target) {
-            'webhook_event_delivery' => $this->cleanupWebhookEventsAndDelivery(),
-            'delivery_attempt' => $this->cleanupDeliveryAttempts(),
-            'webhook_alert' => $this->cleanupWebhookAlerts(),
-            'audit_log' => $this->cleanupAuditLogs(),
+            'webhook_event_delivery' => $this->cleanupWebhookEventsAndDelivery($target),
+            'delivery_attempt' => $this->cleanupDeliveryAttempts($target),
+            'webhook_alert' => $this->cleanupWebhookAlerts($target),
+            'audit_log' => $this->cleanupAuditLogs($target),
             default => throw new InvalidArgumentException("No cleanup implemented for target: {$target}"),
         };
 
@@ -77,11 +77,46 @@ class OldDataCleanup extends Command
         return $selected[0];
     }
 
-    public function cleanupWebhookEventsAndDelivery(): void
+    /**
+     * Retention window for a target, in months (§26). Configurable so ops can
+     * shorten it without a code change.
+     */
+    private function retentionMonths(string $target): int
     {
+        return (int) config("webhook.retention.{$target}", 12);
+    }
+
+    private function cutoff(string $target): Carbon
+    {
+        return Carbon::now()->subMonths($this->retentionMonths($target));
+    }
+
+    private function isDryRun(): bool
+    {
+        return (bool) $this->option('dry-run');
+    }
+
+    public function cleanupWebhookEventsAndDelivery(string $target): void
+    {
+        $cutoff = $this->cutoff($target);
         $count = 0;
 
-        WebhookEvent::where('occurred_at', '<=', now()->subMonths(12))->chunkById(
+        if ($this->isDryRun()) {
+            $eventIds = WebhookEvent::where('occurred_at', '<=', $cutoff)->pluck('id');
+            $deliveryIds = WebhookDelivery::whereIn('webhook_event_id', $eventIds)->pluck('id');
+
+            $this->warn(sprintf(
+                '[dry-run] %d events, %d deliveries and %d attempts older than %s would be deleted.',
+                $eventIds->count(),
+                $deliveryIds->count(),
+                WebhookDeliveryAttempt::whereIn('delivery_id', $deliveryIds)->count(),
+                $cutoff->toDateString()
+            ));
+
+            return;
+        }
+
+        WebhookEvent::where('occurred_at', '<=', $cutoff)->chunkById(
             100,
             function ($events) use (&$count) {
                 $eventIds = $events->pluck('id')->all();
@@ -104,11 +139,18 @@ class OldDataCleanup extends Command
         $this->info("Running cleanup for webhook events: {$count} events deleted");
     }
 
-    public function cleanupDeliveryAttempts(): void
+    public function cleanupDeliveryAttempts(string $target): void
     {
         $count = 0;
 
-        $cutoff = now()->subMonths(6);
+        $cutoff = $this->cutoff($target);
+
+        if ($this->isDryRun()) {
+            $this->warn('[dry-run] ' . WebhookDeliveryAttempt::where('attempted_at', '<=', $cutoff)->count()
+                . " delivery attempts older than {$cutoff->toDateString()} would be deleted.");
+
+            return;
+        }
 
         do {
             $deleted = WebhookDeliveryAttempt::where('attempted_at', '<=', $cutoff)
@@ -121,11 +163,18 @@ class OldDataCleanup extends Command
         $this->info("Running cleanup for webhook delivery attempts: {$count} attempts deleted");
     }
 
-    public function cleanupWebhookAlerts(): void
+    public function cleanupWebhookAlerts(string $target): void
     {
         $count = 0;
 
-        $cutoff = now()->subMonths(12);
+        $cutoff = $this->cutoff($target);
+
+        if ($this->isDryRun()) {
+            $this->warn('[dry-run] ' . WebhookAlert::where('created_at', '<=', $cutoff)->count()
+                . " alerts older than {$cutoff->toDateString()} would be deleted.");
+
+            return;
+        }
 
         do {
             $deleted = WebhookAlert::where('created_at', '<=', $cutoff)
@@ -138,11 +187,18 @@ class OldDataCleanup extends Command
         $this->info("Running cleanup for webhook alerts: {$count} alerts deleted");
     }
 
-    public function cleanupAuditLogs(): void
+    public function cleanupAuditLogs(string $target): void
     {
         $count = 0;
 
-        $cutoff = now()->subMonths(24);
+        $cutoff = $this->cutoff($target);
+
+        if ($this->isDryRun()) {
+            $this->warn('[dry-run] ' . AuditLog::where('created_at', '<=', $cutoff)->count()
+                . " audit logs older than {$cutoff->toDateString()} would be deleted.");
+
+            return;
+        }
 
         do {
             $deleted = AuditLog::where('created_at', '<=', $cutoff)
