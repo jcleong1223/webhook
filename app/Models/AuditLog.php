@@ -62,7 +62,7 @@ class AuditLog extends Model
 
         return static::create([
             'actor'           => $user ? (string) $user->getKey() : 'system',
-            'internal_api_client_id' => $target->internal_api_client_id,
+            'internal_api_client_id' => static::resolveClientId($target),
             'targetable_type' => $target::class,
             'targetable_id'   => (string) $target->getKey(),
             'action'          => $action,
@@ -74,5 +74,22 @@ class AuditLog extends Model
                 'user_agent'  => request()->userAgent(),
             ], $metadata),
         ]);
+    }
+
+    /**
+     * Owning API client for the audited record, when there is one.
+     *
+     * Not every auditable model carries the column: an InternalApiClient row *is*
+     * the client, and global endpoints belong to none. Reading the attribute
+     * directly would insert NULL into a NOT NULL column and fail the write, which
+     * would roll back the admin action it was only meant to record.
+     */
+    protected static function resolveClientId(Model $target): ?int
+    {
+        if ($target instanceof InternalApiClient) {
+            return (int) $target->getKey();
+        }
+
+        return $target->getAttribute('internal_api_client_id');
     }
 }

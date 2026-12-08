@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Domain\Webhooks\Models\WebhookAlert;
+use App\Domain\Webhooks\Models\WebhookDelivery;
 use App\Domain\Webhooks\Models\WebhookDeliveryAttempt;
 use App\Domain\Webhooks\Models\WebhookEvent;
 use App\Models\AuditLog;
@@ -22,9 +23,11 @@ class OldDataCleanup extends Command
 
     protected $description = 'Clean up old records for a specified target';
 
+    /** Rows removed per statement, so a purge never locks a whole table at once. */
+    private const DELETE_BATCH = 500;
+
     private const TARGET_OPTIONS = [
         'webhook_event_delivery',
-        'webhook_delivery',
         'delivery_attempt',
         'webhook_alert',
         'audit_log',
@@ -46,6 +49,7 @@ class OldDataCleanup extends Command
             'delivery_attempt' => $this->cleanupDeliveryAttempts(),
             'webhook_alert' => $this->cleanupWebhookAlerts(),
             'audit_log' => $this->cleanupAuditLogs(),
+            default => throw new InvalidArgumentException("No cleanup implemented for target: {$target}"),
         };
 
         return self::SUCCESS;
@@ -77,15 +81,23 @@ class OldDataCleanup extends Command
     {
         $count = 0;
 
-        $webhookEvents = WebhookEvent::where('occurred_at', '<=' , now()->subMonths(12))->chunkById(
+        WebhookEvent::where('occurred_at', '<=', now()->subMonths(12))->chunkById(
             100,
             function ($events) use (&$count) {
-                foreach ($events as $event) {
+                $eventIds = $events->pluck('id')->all();
 
-                    $event->deliveries()->delete();
-                    $event->delete();
-                    $count++;
+                $deliveryIds = WebhookDelivery::whereIn('webhook_event_id', $eventIds)
+                    ->pluck('id')
+                    ->all();
+
+                if ($deliveryIds !== []) {
+                    WebhookDeliveryAttempt::whereIn('delivery_id', $deliveryIds)->delete();
+                    WebhookDelivery::whereIn('id', $deliveryIds)->delete();
                 }
+
+                WebhookEvent::whereIn('id', $eventIds)->delete();
+
+                $count += count($eventIds);
             }
         );
 
@@ -96,15 +108,15 @@ class OldDataCleanup extends Command
     {
         $count = 0;
 
-        $webhookAttempts = WebhookDeliveryAttempt::where('attempted_at', '<=' , now()->subMonths(6))->chunkById(
-            100,
-            function ($attempts) use (&$count) {
-                foreach ($attempts as $attempt) {
-                    $attempt->delete();
-                    $count++;
-                }
-            }
-        );
+        $cutoff = now()->subMonths(6);
+
+        do {
+            $deleted = WebhookDeliveryAttempt::where('attempted_at', '<=', $cutoff)
+                ->limit(self::DELETE_BATCH)
+                ->delete();
+
+            $count += $deleted;
+        } while ($deleted === self::DELETE_BATCH);
 
         $this->info("Running cleanup for webhook delivery attempts: {$count} attempts deleted");
     }
@@ -113,15 +125,15 @@ class OldDataCleanup extends Command
     {
         $count = 0;
 
-        $webhookAlerts = WebhookAlert::where('created_at', '<=' , now()->subMonths(12))->chunkById(
-            100,
-            function ($alerts) use (&$count) {
-                foreach ($alerts as $alert) {
-                    $alert->delete();
-                    $count++;
-                }
-            }
-        );
+        $cutoff = now()->subMonths(12);
+
+        do {
+            $deleted = WebhookAlert::where('created_at', '<=', $cutoff)
+                ->limit(self::DELETE_BATCH)
+                ->delete();
+
+            $count += $deleted;
+        } while ($deleted === self::DELETE_BATCH);
 
         $this->info("Running cleanup for webhook alerts: {$count} alerts deleted");
     }
@@ -130,15 +142,15 @@ class OldDataCleanup extends Command
     {
         $count = 0;
 
-        $auditLogs = AuditLog::where('created_at', '<=', now()->subMonths(24))->chunkById(
-            100,
-            function ($logs) use (&$count) {
-                foreach ($logs as $log) {
-                    $log->delete();
-                    $count++;
-                }
-            }
-        );
+        $cutoff = now()->subMonths(24);
+
+        do {
+            $deleted = AuditLog::where('created_at', '<=', $cutoff)
+                ->limit(self::DELETE_BATCH)
+                ->delete();
+
+            $count += $deleted;
+        } while ($deleted === self::DELETE_BATCH);
 
         $this->info("Running cleanup for audit logs: {$count} logs deleted");
     }

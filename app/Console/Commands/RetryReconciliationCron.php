@@ -4,7 +4,6 @@ namespace App\Console\Commands;
 
 use App\Domain\Webhooks\Jobs\DeliverWebhookJob;
 use App\Domain\Webhooks\Models\WebhookDelivery;
-use App\Domain\Webhooks\Models\WebhookEvent;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -28,43 +27,66 @@ class RetryReconciliationCron extends Command
         $totalResults = [
             'valid_reconciliations' => 0,
             'retried_reconciliations' => 0,
+            'skipped_reconciliations' => 0,
             'failed_reconciliations' => 0,
             'failed_deliveries' => [],
         ];
 
-        $expiredRetryDeliveries = WebhookEvent::whereHas('delivery', function ($query){
+        // Fixed instant so the scan and the per-row claim use the same predicate.
+        $dueBefore = now();
 
-            $query->where('status', WebhookDelivery::STATUS_RETRY_SCHEDULED)
-                ->where('next_attempt_at', '<', now());
+        // Read deliveries directly: the (status, next_attempt_at) index serves this
+        // scan, while walking WebhookEvent::whereHas('delivery') runs a latestOfMany
+        // subquery and then reloads the delivery once per row.
+        WebhookDelivery::where('status', WebhookDelivery::STATUS_RETRY_SCHEDULED)
+            ->where('next_attempt_at', '<', $dueBefore)
+            ->chunkById(200, function ($deliveries) use (&$totalResults, $dueBefore) {
 
-        })->chunkById(100, function ($events) use (&$totalResults) {
+                $totalResults['valid_reconciliations'] += $deliveries->count();
 
-            $totalResults['valid_reconciliations'] += count($events);
+                foreach ($deliveries as $delivery) {
 
-            foreach ($events as $event) {
+                    try {
+                        $claimed = WebhookDelivery::where('id', $delivery->id)
+                            ->where('status', WebhookDelivery::STATUS_RETRY_SCHEDULED)
+                            ->where('next_attempt_at', '<', $dueBefore)
+                            ->update([
+                                'status' => WebhookDelivery::STATUS_QUEUED,
+                                'next_attempt_at' => null,
+                            ]);
 
-                try {
-                    $event->delivery->update([
-                        'status' => WebhookDelivery::STATUS_QUEUED,
-                        'next_attempt_at' => null
-                    ]);
+                        if ($claimed === 0) {
+                            $totalResults['skipped_reconciliations'] += 1;
+                            continue;
+                        }
 
-                    DeliverWebhookJob::dispatch($event->delivery->id)->onQueue('webhook-delivery');
+                        try {
+                            DeliverWebhookJob::dispatch($delivery->id)->onQueue('webhook-delivery');
+                        } catch (\Throwable $dispatchError) {
+                            WebhookDelivery::where('id', $delivery->id)
+                                ->where('status', WebhookDelivery::STATUS_QUEUED)
+                                ->update([
+                                    'status' => WebhookDelivery::STATUS_RETRY_SCHEDULED,
+                                    'next_attempt_at' => now(),
+                                ]);
 
-                    $this->line("  ✓ Job dispatched: {$event->delivery->id}");
+                            throw $dispatchError;
+                        }
 
-                    $totalResults['retried_reconciliations'] += 1;
-                } catch (\Throwable $e)
-                {
-                    $totalResults['failed_reconciliations'] += 1;
-                    $totalResults['failed_deliveries'][] = [
-                        'delivery_id' => $event->delivery->id,
-                        'error' => $e->getMessage(),
-                    ];
+                        $this->line("  ✓ Job dispatched: {$delivery->id}");
+
+                        $totalResults['retried_reconciliations'] += 1;
+                    } catch (\Throwable $e)
+                    {
+                        $totalResults['failed_reconciliations'] += 1;
+                        $totalResults['failed_deliveries'][] = [
+                            'delivery_id' => $delivery->id,
+                            'error' => $e->getMessage(),
+                        ];
+                    }
+
                 }
-
-            }
-        });
+            });
 
         $this->displayResults($totalResults);
 
@@ -81,6 +103,7 @@ class RetryReconciliationCron extends Command
             [
                 ['Valid Reconciliations', $totalResults['valid_reconciliations']],
                 ['Retried Reconciliations', $totalResults['retried_reconciliations']],
+                ['Skipped (claimed elsewhere)', $totalResults['skipped_reconciliations']],
                 ['Failed Reconciliations', $totalResults['failed_reconciliations']],
                 ['Failed Deliveries', count($totalResults['failed_deliveries'])],
             ]
