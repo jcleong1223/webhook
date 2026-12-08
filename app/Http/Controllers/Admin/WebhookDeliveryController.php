@@ -168,14 +168,9 @@ class WebhookDeliveryController extends Controller
                 return $webhookDelivery->created_at ? $webhookDelivery->created_at->format('Y-m-d H:i:s') : '-';
             })
             ->addColumn('checkbox', function ($webhookDelivery) {
-                // Bulk redelivery targets the same states as single redelivery (spec §23.2).
-                $redeliverable = ! in_array($webhookDelivery->status, [
-                    WebhookDelivery::STATUS_PENDING,
-                    WebhookDelivery::STATUS_QUEUED,
-                    WebhookDelivery::STATUS_PROCESSING,
-                    WebhookDelivery::STATUS_RETRY_SCHEDULED,
-                    WebhookDelivery::STATUS_DELIVERED,
-                ], true);
+                // Same rule the server enforces, so the UI never offers a checkbox
+                // that redeliverAction would reject (spec §23.1 / §23.2).
+                $redeliverable = ! in_array($webhookDelivery->status, WebhookDeliveryService::NOT_REDELIVERABLE_STATUSES, true);
 
                 $attrs = 'class="delivery-select-row form-check-input border-light" value="' . e($webhookDelivery->id) . '" data-status="' . e($webhookDelivery->status) . '"';
 
@@ -241,18 +236,9 @@ class WebhookDeliveryController extends Controller
             'reason' => 'nullable|string|max:500',
         ]);
 
-        $notRetryableStatuses = [WebhookDelivery::STATUS_PENDING, WebhookDelivery::STATUS_QUEUED, WebhookDelivery::STATUS_PROCESSING, WebhookDelivery::STATUS_RETRY_SCHEDULED, WebhookDelivery::STATUS_DELIVERED];
-
-        if (in_array($webhookDelivery->status, $notRetryableStatuses)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Delivery cannot be redelivered.',
-            ]);
-        }
-
         $deliveryService = $this->webhookDeliveryService->redeliverAction($webhookDelivery, $validated);
 
-        if($deliveryService['success'])
+        if ($deliveryService['success'])
         {
             return response()->json([
                 'success' => true,
@@ -264,7 +250,7 @@ class WebhookDeliveryController extends Controller
         return response()->json([
             'success' => false,
             'deliveryId' => null,
-            'message' => 'Delivery cannot be redelivered.',
+            'message' => $deliveryService['message'] ?? 'Delivery cannot be redelivered.',
         ]);
 
     }
@@ -272,12 +258,13 @@ class WebhookDeliveryController extends Controller
     public function bulkRedeliver(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'ids' => 'required|array',
+            'ids' => 'required|array|max:100',
             'ids.*' => 'required|string|max:50',
             'reason' => 'nullable|string|max:500',
         ]);
 
         $count = 0;
+        $skipped = 0;
 
         if($validator->fails())
         {
@@ -291,22 +278,36 @@ class WebhookDeliveryController extends Controller
             ->whereIn('id', $request->input('ids'))
             ->get();
 
-        foreach($deliveries as $delivery);
+        foreach($deliveries as $delivery)
         {
             $deliveryService = $this->webhookDeliveryService->redeliverAction($delivery, $request->all());
 
-            $count += $deliveryService['success'] ? 1 : 0;
+            if ($deliveryService['success']) {
+                $count++;
+            } else {
+                $skipped++;
+            }
         }
 
         if ($count > 0) {
+            // Rows may have changed state since the page was drawn, so report how
+            // many of the selection actually started a new cycle.
+            $message = $count . ' of ' . $deliveries->count() . ' deliveries redelivered.';
+
             return response()->json([
                 'success' => true,
-                'message' => 'Delivery redelivered successfully.',
+                'redelivered' => $count,
+                'skipped' => $skipped,
+                'message' => $skipped > 0
+                    ? $message . ' ' . $skipped . ' were not redeliverable.'
+                    : $message,
             ]);
         }
 
         return response()->json([
             'success' => false,
+            'redelivered' => 0,
+            'skipped' => $skipped,
             'message' => 'Delivery cannot be redelivered.',
         ]);
     }

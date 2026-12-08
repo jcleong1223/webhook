@@ -207,7 +207,6 @@ class DeliverWebhook
                 ->onQueue('webhook-delivery')
                 ->delay($nextAttempt);
 
-            // TODO (Phase 5): check warning-alert threshold (spec §21.1).
             $this->endpointHealthService->recordEndpointHealthStatus($delivery);
 
             return;
